@@ -83,6 +83,7 @@ fun SettingsScreen(viewModel: AutoPostViewModel, modifier: Modifier = Modifier) 
                 modifier = Modifier.testTag("settings_empty")
             )
             LanguageCard(viewModel)
+            PermissionsCard()
             TutorialsCard()
         }
         return
@@ -219,7 +220,7 @@ fun SettingsScreen(viewModel: AutoPostViewModel, modifier: Modifier = Modifier) 
         }
 
         LanguageCard(viewModel)
-        BatteryOptimizationCard(viewModel)
+        PermissionsCard()
         TutorialsCard()
     }
 }
@@ -331,92 +332,6 @@ private fun openUrl(context: android.content.Context, url: String) {
 }
 
 /**
- * First-run guidance only, and dismissible (todo 15).
- *
- * The app never exempts itself: it opens the system screen and lets the user decide.
- */
-@Composable
-fun BatteryOptimizationCard(viewModel: AutoPostViewModel) {
-    val context = LocalContext.current
-    var dismissed by remember { mutableStateOf(false) }
-    val ignoring = remember {
-        com.gabut.autopost.service.PostingService.isIgnoringBatteryOptimizations(context)
-    }
-
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        dismissed = viewModel.batteryCardDismissed()
-    }
-
-    if (dismissed || ignoring) return
-
-    val semantic = LocalAutoPostColors.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = semantic.warningContainer
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(semantic.warning.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Warning,
-                        contentDescription = null,
-                        tint = semantic.onWarningContainer,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    t("Keep posting alive", "Agar posting tetap jalan"),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            Text(
-                t(
-                    "Android may pause background posting when the screen is off. " +
-                        "Allow FunkPost to ignore battery optimization.",
-                    "Android bisa menjeda posting latar belakang saat layar mati. " +
-                        "Izinkan FunkPost mengabaikan optimasi baterai."
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("battery_card_text")
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    modifier = Modifier.testTag("battery_card_allow"),
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                com.gabut.autopost.service.PostingService
-                                    .buildBatteryOptimizationIntent(context)
-                            )
-                        }
-                    }
-                ) { Text(t("Allow", "Izinkan")) }
-                OutlinedButton(
-                    modifier = Modifier.testTag("battery_card_dismiss"),
-                    onClick = {
-                        dismissed = true
-                        viewModel.dismissBatteryCard()
-                    }
-                ) { Text(t("Dismiss", "Nanti")) }
-            }
-        }
-    }
-}
-
-/**
  * Language switch. The two options are written in their own language ("English", "Bahasa
  * Indonesia") so the choice stays readable no matter which one is active.
  */
@@ -436,7 +351,10 @@ fun LanguageCard(viewModel: AutoPostViewModel, modifier: Modifier = Modifier) {
         ) {
             SectionHeader(
                 title = t("Language", "Bahasa"),
-                subtitle = t("Applies to every screen and notification", "Berlaku untuk semua layar dan notifikasi")
+                subtitle = t(
+                    "Applies to every screen and notification",
+                    "Berlaku untuk semua layar dan notifikasi"
+                )
             )
             AppLanguage.entries.forEach { language ->
                 val selected = current == language
