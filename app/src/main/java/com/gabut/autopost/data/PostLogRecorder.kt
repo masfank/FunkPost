@@ -76,8 +76,8 @@ class PostLogRecorder(
             eventType = PostLogEventType.AUTH_FAILED,
             summary = if (code > 0) {
                 t(
-                    "Token rejected (HTTP $code) - posting stopped",
-                    "Token ditolak (HTTP $code) - posting berhenti"
+                    "Token rejected (HTTP $code${detailSuffix(detail)}) - posting stopped",
+                    "Token ditolak (HTTP $code${detailSuffix(detail)}) - posting berhenti"
                 )
             } else {
                 t(
@@ -88,17 +88,21 @@ class PostLogRecorder(
             statusCode = code.takeIf { it > 0 }
         )
 
-        is PostingEvent.ChannelFailing -> entry(
-            tokenId = tokenId,
-            channelId = channelId,
-            eventType = PostLogEventType.CHANNEL_FAILING,
-            summary = t(
-                "Post failed $consecutiveFailures time" +
-                    (if (consecutiveFailures == 1) "" else "s") + " in a row, retrying",
-                "Posting gagal $consecutiveFailures kali berturut-turut, mencoba lagi"
-            ),
-            statusCode = null
-        )
+        is PostingEvent.ChannelFailing -> {
+            val reason = code?.let { " (HTTP $it${detailSuffix(detail)})" }.orEmpty()
+            entry(
+                tokenId = tokenId,
+                channelId = channelId,
+                eventType = PostLogEventType.CHANNEL_FAILING,
+                summary = t(
+                    "Post failed $consecutiveFailures time" +
+                            (if (consecutiveFailures == 1) "" else "s") +
+                            " in a row$reason, retrying",
+                    "Posting gagal $consecutiveFailures kali berturut-turut$reason, mencoba lagi"
+                ),
+                statusCode = code
+            )
+        }
     }
 
     /**
@@ -206,5 +210,9 @@ class PostLogRecorder(
         val DELETED_BOT: String get() = t("Deleted bot", "Bot terhapus")
         val DELETED_VERIFIER: String get() = t("Deleted verifier", "Verifier terhapus")
         const val LOGGED_RATE_LIMIT_MS = 5_000L
+
+        /** `": Missing Permissions"` when Discord gave a reason, empty otherwise. */
+        fun detailSuffix(detail: String?): String =
+            if (detail.isNullOrBlank()) "" else ": $detail"
     }
 }

@@ -159,10 +159,13 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
         runningIds.size to runningIds.sumOf { counts[it] ?: 0 }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, 0 to 0)
 
-    fun observeChannels(tokenId: Long): StateFlow<List<ChannelRow>> = app.repository
-        .observeChannels(tokenId)
-        .map { channels -> channels.map { it.toRow() } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    fun observeChannels(tokenId: Long): StateFlow<List<ChannelRow>> = combine(
+        app.repository.observeChannels(tokenId),
+        app.repository.observeTokens()
+    ) { channels, tokens ->
+        val tokenRunning = tokens.firstOrNull { it.id == tokenId }?.running == true
+        channels.map { it.toRow(tokenRunning) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val logs: StateFlow<List<LogRow>> = app.repository.observeLogs()
         .map { entries -> entries.map { it.toRow() } }
@@ -223,10 +226,12 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
                 "Verifier name is required",
                 "Nama verifier wajib diisi"
             )
+
             trimmedChannel.isEmpty() -> _error.value = t(
                 "Watch channel id is required",
                 "ID channel pantauan wajib diisi"
             )
+
             else -> {
                 val existing = app.repository.getAllVerifiersOnce()
                 val bot = botTokenId?.let { app.repository.getToken(it) }
@@ -292,6 +297,7 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
                 _error.value = t("Verifier name is required", "Nama verifier wajib diisi")
                 return@launch
             }
+
             trimmedChannel.isEmpty() -> {
                 _error.value = t(
                     "Watch channel id is required",
@@ -299,6 +305,7 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
                 )
                 return@launch
             }
+
             others.any { it.name == trimmedName } -> {
                 _error.value = t(
                     "Another verifier already uses that name",
@@ -306,6 +313,7 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
                 )
                 return@launch
             }
+
             !token.isNullOrBlank() && others.any {
                 app.cipher.decrypt(it.encryptedToken) == token.trim()
             } -> {
@@ -374,11 +382,16 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
         }
     )
 
-    private fun ChannelEntity.toRow(): ChannelRow {
+    private fun ChannelEntity.toRow(tokenRunning: Boolean): ChannelRow {
         val status = lastStatus
         val kind = when {
             status == null && lastPostedAt == null -> ChannelStatusKind.NEVER_POSTED
-            status == 401 || status == 403 -> ChannelStatusKind.AUTH_FAILED
+            status == 401 -> ChannelStatusKind.AUTH_FAILED
+            // 403 stops posting only when the token itself was rejected (the running flag goes
+            // false). A token that is still running got `Missing Permissions` for this one
+            // channel, so the row must read as a channel failure, not "fix token".
+            status == 403 && !tokenRunning -> ChannelStatusKind.AUTH_FAILED
+            status == 403 -> ChannelStatusKind.FAILING
             status == 429 -> ChannelStatusKind.RATE_LIMITED
             status == null -> ChannelStatusKind.FAILING
             else -> ChannelStatusKind.RUNNING
@@ -465,10 +478,12 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
                     "Discord messages are limited to 2,000 characters",
                     "Pesan Discord maksimal 2.000 karakter"
                 )
+
             intervalSeconds < 1 -> _error.value = t(
                 "Interval must be at least 1 second",
                 "Interval minimal 1 detik"
             )
+
             else -> {
                 app.repository.upsertChannel(tokenId, trimmedChannel, message, intervalSeconds)
                 _error.value = null

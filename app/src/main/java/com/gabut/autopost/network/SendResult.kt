@@ -12,12 +12,19 @@ sealed interface SendResult {
     /** 429. [isGlobal] means the whole bot token is blocked, not just this route. */
     data class RateLimited(val retryAfterMs: Long, val isGlobal: Boolean) : SendResult
 
-    /** 401/403. D18: never retried automatically - a revoked token only adds to the ban budget. */
-    data class AuthFailed(val code: Int) : SendResult
+    /**
+     * 401/403 that is actually about the token. D18: never retried automatically - a revoked token
+     * only adds to the ban budget. [detail] is Discord's own message, so the log can say what it
+     * refused ("401: Unauthorized") instead of a bare status number.
+     */
+    data class AuthFailed(val code: Int, val detail: String? = null) : SendResult
 
     /** Transport-level failure (offline, DNS, timeout). Retryable with backoff. */
     data object NetworkError : SendResult
 
-    /** Any other status we do not model. */
-    data class Other(val code: Int) : SendResult
+    /**
+     * Any other status we do not model, including a 403 `Missing Permissions` / `Missing Access`:
+     * the token is fine, this one channel refused the post.
+     */
+    data class Other(val code: Int, val detail: String? = null) : SendResult
 }

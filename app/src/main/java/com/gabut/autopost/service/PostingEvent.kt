@@ -18,12 +18,18 @@ sealed interface PostingEvent {
     ) : PostingEvent
 
     /** The token is rejected; every channel of it has already stopped (D18). */
-    data class AuthFailed(val tokenId: Long, val code: Int) : PostingEvent
+    data class AuthFailed(
+        val tokenId: Long,
+        val code: Int,
+        val detail: String? = null
+    ) : PostingEvent
 
     /** One channel keeps failing transport-wise; the owner may want an alert. */
     data class ChannelFailing(
         val tokenId: Long,
         val channelId: String,
-        val consecutiveFailures: Int
+        val consecutiveFailures: Int,
+        val code: Int? = null,
+        val detail: String? = null
     ) : PostingEvent
 }

@@ -65,6 +65,8 @@ android {
 
     buildFeatures {
         compose = true
+        // DiscordClient builds its `DiscordBot (url, version)` User-Agent from BuildConfig.VERSION_NAME.
+        buildConfig = true
     }
 
     testOptions {

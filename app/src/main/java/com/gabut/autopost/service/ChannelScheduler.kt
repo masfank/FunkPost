@@ -165,7 +165,7 @@ class ChannelScheduler(
 
                 is SendResult.AuthFailed -> {
                     repository.updateChannelStatus(tokenId, channelId, result.code, null, null)
-                    events.emit(PostingEvent.AuthFailed(tokenId, result.code))
+                    events.emit(PostingEvent.AuthFailed(tokenId, result.code, result.detail))
                     return@launch
                 }
 
@@ -192,7 +192,13 @@ class ChannelScheduler(
                         clock() + wait
                     )
                     events.emit(
-                        PostingEvent.ChannelFailing(tokenId, channelId, consecutiveFailures)
+                        PostingEvent.ChannelFailing(
+                            tokenId,
+                            channelId,
+                            consecutiveFailures,
+                            result.code,
+                            result.detail
+                        )
                     )
                     wait
                 }
