@@ -155,6 +155,23 @@ class PresencePayloadTest {
     }
 
     @Test
+    fun presetApplicationIdsAreUniqueSnowflakes() {
+        assertTrue(RpcPresets.size >= 10)
+        val ids = RpcPresets.map { it.applicationId }
+        assertEquals("preset application IDs must be unique", ids.size, ids.toSet().size)
+        val keys = RpcPresets.map { it.key }
+        assertEquals("preset keys must be unique", keys.size, keys.toSet().size)
+        RpcPresets.forEach { preset ->
+            assertTrue("${preset.key} id must be digits", preset.applicationId.all(Char::isDigit))
+            assertTrue("${preset.key} name must not be blank", preset.name.isNotBlank())
+        }
+        val idsUsed = RpcPresets.associate { it.applicationId to it.name }
+        assertEquals("Minecraft", idsUsed["1402418491272986635"])
+        assertEquals("Visual Studio Code", idsUsed["383226320970055681"])
+        assertEquals("VALORANT", idsUsed["700136079562375258"])
+    }
+
+    @Test
     fun requiresConnectionReflectsMeaningfulPresence() {
         assertFalse(PresenceConfig().requiresConnection())
         assertTrue(PresenceConfig(status = PresenceStatus.INVISIBLE).requiresConnection())

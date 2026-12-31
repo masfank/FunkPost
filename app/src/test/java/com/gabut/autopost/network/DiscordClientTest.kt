@@ -176,6 +176,18 @@ class DiscordClientTest {
     }
 
     @Test
+    fun clearingCustomStatusDoesNotForceTheAccountOnline() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+
+        val result = client().updateUserStatus("user-token", null, null)
+
+        assertTrue(result is SendResult.Success)
+        val body = org.json.JSONObject(server.takeRequest().body.readUtf8())
+        assertFalse("status must be omitted so the account is not forced online", body.has("status"))
+        assertTrue(body.isNull("custom_status"))
+    }
+
+    @Test
     fun botAuthorizationNormalisesBothShapes() {
         assertEquals("Bot abc", DiscordClient.botAuthorization("abc"))
         assertEquals("Bot abc", DiscordClient.botAuthorization("  abc  "))

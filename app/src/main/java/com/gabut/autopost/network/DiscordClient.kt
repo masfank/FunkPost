@@ -106,17 +106,21 @@ class DiscordClient(
     }
 
     /**
-     * Sets the account's presence dot (online/idle/dnd/invisible) and optional custom status
-     * text via `PATCH /users/@me/settings`.
+     * Clears (or sets) the account's custom status text via `PATCH /users/@me/settings`.
      *
-     * This is a user-account endpoint: a bot token has no /settings and answers 403, which the
-     * caller can show as "this token cannot carry a status" rather than a hard failure. A blank
-     * [customText] clears any custom status already on the account (Discord expects `null`).
+     * [status] is optional on purpose: sending `"online"` used to force the account online again
+     * when the user stopped presence. Live presence (dot, custom status, RPC) is carried by the
+     * gateway session; this endpoint is only used to clear a custom status left over from older
+     * builds. A bot token has no /settings and answers 403, which the caller can report.
      */
-    suspend fun updateUserStatus(token: String, status: String, customText: String?): SendResult {
+    suspend fun updateUserStatus(
+        token: String,
+        status: String?,
+        customText: String?
+    ): SendResult {
         val authorization = rawAuthorization(token)
         val body = JSONObject().apply {
-            put("status", status)
+            if (!status.isNullOrBlank()) put("status", status)
             if (customText.isNullOrBlank()) {
                 put("custom_status", JSONObject.NULL)
             } else {

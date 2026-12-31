@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +58,7 @@ import androidx.core.net.toUri
 import com.gabut.autopost.network.PresenceConfig
 import com.gabut.autopost.network.PresenceStatus
 import com.gabut.autopost.network.RpcActivityType
+import com.gabut.autopost.network.RpcPresets
 import com.gabut.autopost.ui.AutoPostViewModel
 import com.gabut.autopost.ui.components.EmptyState
 import com.gabut.autopost.ui.components.InitialAvatar
@@ -120,6 +123,7 @@ fun SettingsScreen(viewModel: AutoPostViewModel, modifier: Modifier = Modifier) 
     var rpcApplicationId by remember(selected.id) { mutableStateOf(storedPresence.rpcApplicationId) }
     var rpcStreamUrl by remember(selected.id) { mutableStateOf(storedPresence.rpcStreamUrl) }
     var rpcShowElapsed by remember(selected.id) { mutableStateOf(storedPresence.rpcShowElapsed) }
+    var presetMenuOpen by remember(selected.id) { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -390,6 +394,49 @@ fun SettingsScreen(viewModel: AutoPostViewModel, modifier: Modifier = Modifier) 
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+
+                    // Preset picker: fills the Application ID and activity name of a famous
+                    // game/app from Discord's public detectable-applications list.
+                    Box {
+                        OutlinedButton(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_rpc_presets"),
+                            onClick = { presetMenuOpen = true }
+                        ) {
+                            Text(t("Pick game/app template", "Pilih template game/app"))
+                        }
+                        DropdownMenu(
+                            expanded = presetMenuOpen,
+                            onDismissRequest = { presetMenuOpen = false }
+                        ) {
+                            RpcPresets.forEach { preset ->
+                                DropdownMenuItem(
+                                    modifier = Modifier.testTag("settings_rpc_preset_${preset.key}"),
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = preset.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = preset.applicationId,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        rpcApplicationId = preset.applicationId
+                                        rpcName = preset.name
+                                        rpcType = RpcActivityType.PLAYING
+                                        presetMenuOpen = false
+                                    }
                                 )
                             }
                         }

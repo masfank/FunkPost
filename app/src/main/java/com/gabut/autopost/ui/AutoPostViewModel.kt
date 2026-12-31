@@ -571,13 +571,10 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
                 onDone()
                 return@launch
             }
-            // Persist custom status/account settings first; the gateway session then holds the
-            // live presence dot and Rich Presence activity.
-            val result = app.client.updateUserStatus(
-                plaintext,
-                config.status.apiValue,
-                config.customStatusText.ifBlank { null }
-            )
+            // The gateway session carries the live dot, custom status and Rich Presence. Clear any
+            // legacy server-side custom status first, without touching the account status field:
+            // sending "online" here used to force the account online again after stopping.
+            val result = app.client.updateUserStatus(plaintext, null, null)
             when (result) {
                 is SendResult.Success -> {
                     _info.value = t("Discord presence applied", "Presence Discord diterapkan")
@@ -617,10 +614,12 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         } else {
-            if (plaintext != null) {
-                app.client.updateUserStatus(plaintext, "online", null)
-            }
+            // Stop the gateway first so turning presence off never waits on the network call.
             app.controller.presenceStop(tokenId)
+            // Only clear a possible legacy custom status; leave the account's own status alone.
+            if (plaintext != null) {
+                app.client.updateUserStatus(plaintext, null, null)
+            }
             _info.value = t("Bot settings saved", "Setelan bot disimpan")
         }
         onDone()
@@ -631,7 +630,9 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
         val entity = app.repository.getToken(tokenId)
         val plaintext = entity?.let { app.cipher.decrypt(it.encryptedToken) }
         if (plaintext != null) {
-            app.client.updateUserStatus(plaintext, "online", null)
+            // Must not send status="online": that made the account look online again right after
+            // the user stopped presence.
+            app.client.updateUserStatus(plaintext, null, null)
         }
         _error.value = null
         _info.value = t("Presence stopped", "Presence dihentikan")

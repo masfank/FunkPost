@@ -15,6 +15,41 @@ enum class PresenceStatus(val apiValue: String) {
     }
 }
 
+/**
+ * A ready-made Application ID for a well-known game or app, taken from Discord's public
+ * detectable-applications list (plus the long-standing Visual Studio Code RPC app).
+ *
+ * Picking one fills the Application ID and activity name; the name can still be edited.
+ */
+data class RpcPreset(
+    val key: String,
+    val name: String,
+    val applicationId: String
+)
+
+val RpcPresets = listOf(
+    RpcPreset("minecraft", "Minecraft", "1402418491272986635"),
+    RpcPreset("roblox", "Roblox", "363445589247131668"),
+    RpcPreset("gta_v", "Grand Theft Auto V", "1402418714716143646"),
+    RpcPreset("valorant", "VALORANT", "700136079562375258"),
+    RpcPreset("lol", "League of Legends", "1402418696126992445"),
+    RpcPreset("cs2", "Counter-Strike 2", "1158877933042143272"),
+    RpcPreset("fortnite", "Fortnite", "1402418703554842694"),
+    RpcPreset("genshin", "Genshin Impact", "762434991303950386"),
+    RpcPreset("apex", "Apex Legends", "542075586886107149"),
+    RpcPreset("dota2", "Dota 2", "356875988589740042"),
+    RpcPreset("overwatch", "Overwatch", "356875221078245376"),
+    RpcPreset("rocket_league", "Rocket League", "356877880938070016"),
+    RpcPreset("among_us", "Among Us", "1402418440685486130"),
+    RpcPreset("stardew", "Stardew Valley", "359509387670192128"),
+    RpcPreset("cyberpunk", "Cyberpunk 2077", "787443973538971748"),
+    RpcPreset("elden_ring", "ELDEN RING", "1402418436809953330"),
+    RpcPreset("osu", "osu!", "1402418239342120960"),
+    RpcPreset("pubg", "PUBG: BATTLEGROUNDS", "1402418717781921935"),
+    RpcPreset("mlbb", "Mobile Legends: Bang Bang", "1441992389232165056"),
+    RpcPreset("vscode", "Visual Studio Code", "383226320970055681")
+)
+
 /** Activity types Discord shows as "<verb> <name>" in Rich Presence. Type 4 is Custom Status. */
 enum class RpcActivityType(val apiValue: Int) {
     PLAYING(0),

@@ -16,7 +16,7 @@ from one phone. Tokens are encrypted on the device, nothing is uploaded anywhere
 | **Scheduled posting** | Each channel repeats on its own interval, per bot, until you stop it. |
 | **Multiple bots** | Several bot tokens side by side, each with its own channel list. Switch the active one with a tap. |
 | **Auto-verify** | Watches a channel with a user token and presses *Authenticate* / *Yes, Log Me In* only on panels that belong to that account. |
-| **Discord presence & RPC** | Set the account status (*Online*, *Idle*, *DND*, *Invisible*), custom status text, and a Rich Presence activity (Playing / Streaming / Listening / Watching / Competing). |
+| **Discord presence & RPC** | Set the account status (*Online*, *Idle*, *DND*, *Invisible*), custom status text, and a Rich Presence activity (Playing / Streaming / Listening / Watching / Competing) with ready-made Application ID templates for popular games/apps. |
 | **Message composer** | Discord markdown toolbar (bold, italic, underline, strike, spoiler, code, quote, list, link) with a live preview. |
 | **Activity log** | Every send, rate limit and failure recorded newest-first, capped so it never grows without bound. |
 | **Notifications** | A low-importance status notification plus high-importance alerts when a token is rejected or a channel keeps failing. |
