@@ -126,7 +126,8 @@ object Notifications {
         runningTokens: Int,
         channels: Int,
         verifiers: Int = 0,
-        sent: Int
+        sent: Int,
+        presences: Int = 0
     ): String =
         buildString {
             append(
@@ -137,6 +138,9 @@ object Notifications {
             )
             if (verifiers > 0) {
                 append(t(" - $verifiers verifying", " - $verifiers memverifikasi"))
+            }
+            if (presences > 0) {
+                append(t(" - $presences presence", " - $presences presence"))
             }
             append(t(" - $sent sent", " - $sent terkirim"))
         }

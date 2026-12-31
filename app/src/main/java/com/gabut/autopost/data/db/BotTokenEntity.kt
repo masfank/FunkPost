@@ -17,5 +17,9 @@ data class BotTokenEntity(
     val useWebhook: Boolean = false,
     val encryptedWebhookUrl: String = "",
     val running: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Serialized [com.gabut.autopost.network.PresenceConfig]; empty means defaults. */
+    val presenceJson: String = "",
+    /** True while a gateway presence session is supposed to be alive. Reset on cold start. */
+    val presenceActive: Boolean = false
 )

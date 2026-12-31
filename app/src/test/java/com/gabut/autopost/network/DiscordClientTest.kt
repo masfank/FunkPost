@@ -144,6 +144,38 @@ class DiscordClientTest {
     }
 
     @Test
+    fun updateUserStatusPatchesSettingsWithRawTokenAndBrowserUserAgent() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+
+        val result = client().updateUserStatus("user-token", "dnd", "Busy")
+
+        assertTrue(result is SendResult.Success)
+        val recorded = server.takeRequest()
+        assertEquals("PATCH", recorded.method)
+        assertEquals("/api/v10/users/@me/settings", recorded.path)
+        assertEquals("user-token", recorded.getHeader("Authorization"))
+        assertTrue(recorded.getHeader("User-Agent")!!.contains("Chrome/"))
+        val body = org.json.JSONObject(recorded.body.readUtf8())
+        assertEquals("dnd", body.getString("status"))
+        assertEquals("Busy", body.getJSONObject("custom_status").getString("text"))
+    }
+
+    @Test
+    fun updateUserStatusClearsCustomStatusAndClipsLongText() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+
+        client().updateUserStatus("user-token", "invisible", null)
+        val cleared = org.json.JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("invisible", cleared.getString("status"))
+        assertTrue(cleared.isNull("custom_status"))
+
+        client().updateUserStatus("user-token", "online", "z".repeat(200))
+        val clipped = org.json.JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals(128, clipped.getJSONObject("custom_status").getString("text").length)
+    }
+
+    @Test
     fun botAuthorizationNormalisesBothShapes() {
         assertEquals("Bot abc", DiscordClient.botAuthorization("abc"))
         assertEquals("Bot abc", DiscordClient.botAuthorization("  abc  "))

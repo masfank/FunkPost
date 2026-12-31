@@ -29,6 +29,9 @@ interface BotTokenDao {
     @Query("UPDATE bot_tokens SET running = :running WHERE id = :tokenId")
     suspend fun updateRunning(tokenId: Long, running: Boolean)
 
+    @Query("UPDATE bot_tokens SET presenceActive = :active WHERE id = :tokenId")
+    suspend fun updatePresenceActive(tokenId: Long, active: Boolean)
+
     @Delete
     suspend fun deleteToken(token: BotTokenEntity)
 
@@ -40,4 +43,7 @@ interface BotTokenDao {
 
     @Query("UPDATE bot_tokens SET running = 0")
     suspend fun setRunningFalseForAll()
+
+    @Query("UPDATE bot_tokens SET presenceActive = 0")
+    suspend fun setPresenceActiveFalseForAll()
 }

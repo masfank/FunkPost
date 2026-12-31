@@ -81,4 +81,28 @@ class PostingController(private val context: Context) {
         if (!app.hasLiveWork()) return
         context.startService(PostingService.stopVerifyIntent(context, verifierId))
     }
+
+    /** Applies and keeps the saved presence/RPC config alive behind the foreground service. */
+    suspend fun presenceStart(tokenId: Long) {
+        val token = app.repository.getToken(tokenId) ?: return
+        if (app.cipher.decrypt(token.encryptedToken) == null) {
+            app.repository.updatePresenceActive(tokenId, false)
+            app.notifier.notifyTokenUnreadable(tokenId)
+            return
+        }
+        app.repository.updatePresenceActive(tokenId, true)
+        ContextCompat.startForegroundService(
+            context,
+            PostingService.startPresenceIntent(context, tokenId)
+        )
+    }
+
+    suspend fun presenceStop(tokenId: Long) {
+        val wasRunning = app.presenceController.isRunning(tokenId)
+        app.repository.updatePresenceActive(tokenId, false)
+        // Only wake the service when a session is actually alive; otherwise the stop intent can
+        // race Android's startForeground() deadline with nothing left to stop.
+        if (!wasRunning && !app.hasLiveWork()) return
+        context.startService(PostingService.stopPresenceIntent(context, tokenId))
+    }
 }

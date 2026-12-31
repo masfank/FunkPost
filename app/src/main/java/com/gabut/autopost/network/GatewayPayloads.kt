@@ -13,6 +13,7 @@ object GatewayPayloads {
     const val OP_HELLO = 10
     const val OP_IDENTIFY = 2
     const val OP_HEARTBEAT = 1
+    const val OP_PRESENCE_UPDATE = 3
     const val OP_HEARTBEAT_ACK = 11
 
     /** Reconnect-with-resume is not implemented; READY is the only "we are live" signal we need. */
@@ -26,7 +27,11 @@ object GatewayPayloads {
     const val CLOSE_AUTH_FAILED = 4004
 
     /** IDENTIFY payload. Kept close to the reference so the session looks like a normal client. */
-    fun identify(token: String, buildNumber: Int): String {
+    fun identify(
+        token: String,
+        buildNumber: Int,
+        presence: JSONObject? = null
+    ): String {
         val properties = JSONObject()
             .put("os", "Windows")
             .put("browser", "Chrome")
@@ -52,16 +57,7 @@ object GatewayPayloads {
                     .put("capabilities", 16381)
                     .put("properties", properties)
                     .put("compress", false)
-                    // An empty presence: advertising something custom in IDENTIFY is a free
-                    // bot-detection signal.
-                    .put(
-                        "presence",
-                        JSONObject()
-                            .put("status", "online")
-                            .put("since", 0)
-                            .put("activities", JSONArray())
-                            .put("afk", false)
-                    )
+                    .put("presence", presence ?: emptyPresence())
                     // Real clients always send client_state; leaving it out is another tell.
                     .put(
                         "client_state",
@@ -79,6 +75,89 @@ object GatewayPayloads {
     }
 
     fun heartbeat(): String = JSONObject().put("op", OP_HEARTBEAT).put("d", JSONObject.NULL).toString()
+
+    /** The neutral presence used by the verifier sessions (and by callers with no status set). */
+    fun emptyPresence(): JSONObject = JSONObject()
+        .put("status", PresenceStatus.ONLINE.apiValue)
+        .put("since", 0)
+        .put("activities", JSONArray())
+        .put("afk", false)
+
+    /**
+     * Builds the `presence` object for IDENTIFY / opcode 3 from [config].
+     *
+     * Custom status is activity type 4; Rich Presence is the configured activity type. Discord
+     * caps all of these text fields, so they are clipped before leaving the device.
+     */
+    fun presencePayload(config: PresenceConfig, startedAtMs: Long): JSONObject {
+        val activities = JSONArray()
+        val customText = config.customStatusText.trim().take(MAX_STATUS_TEXT)
+        if (customText.isNotEmpty()) {
+            activities.put(
+                JSONObject()
+                    .put("name", "Custom Status")
+                    .put("type", CUSTOM_STATUS_TYPE)
+                    .put("state", customText)
+                    .put("id", "custom")
+                    .put("created_at", startedAtMs)
+            )
+        }
+
+        if (config.rpcEnabled) {
+            val name = config.rpcName.trim().take(MAX_STATUS_TEXT)
+            if (name.isNotEmpty()) {
+                val activity = JSONObject()
+                    .put("name", name)
+                    .put("type", config.rpcType.apiValue)
+
+                config.rpcDetails.trim().take(MAX_STATUS_TEXT)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { activity.put("details", it) }
+                config.rpcState.trim().take(MAX_STATUS_TEXT)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { activity.put("state", it) }
+                config.rpcStreamUrl.trim().take(MAX_URL_LENGTH)
+                    .takeIf { it.isNotEmpty() && config.rpcType == RpcActivityType.STREAMING }
+                    ?.let { activity.put("url", it) }
+                config.rpcApplicationId.trim().take(MAX_SNOWFLAKE_LENGTH)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { activity.put("application_id", it) }
+
+                if (config.rpcShowElapsed) {
+                    activity.put("timestamps", JSONObject().put("start", startedAtMs))
+                }
+
+                val assets = JSONObject()
+                config.rpcLargeImage.trim().take(MAX_ASSET_LENGTH)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { assets.put("large_image", it) }
+                config.rpcLargeText.trim().take(MAX_STATUS_TEXT)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { assets.put("large_text", it) }
+                config.rpcSmallImage.trim().take(MAX_ASSET_LENGTH)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { assets.put("small_image", it) }
+                config.rpcSmallText.trim().take(MAX_STATUS_TEXT)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { assets.put("small_text", it) }
+                if (assets.length() > 0) activity.put("assets", assets)
+
+                activities.put(activity)
+            }
+        }
+
+        return JSONObject()
+            .put("status", config.status.apiValue)
+            .put("since", if (config.status == PresenceStatus.IDLE) startedAtMs else 0)
+            .put("activities", activities)
+            .put("afk", false)
+    }
+
+    /** Opcode 3 frame to update a live session without reconnecting. */
+    fun presenceUpdate(config: PresenceConfig, startedAtMs: Long): String = JSONObject()
+        .put("op", OP_PRESENCE_UPDATE)
+        .put("d", presencePayload(config, startedAtMs))
+        .toString()
 
     /** Decodes one gateway frame into a [GatewayEvent]; unknown frames return null. */
     fun parse(frame: String): GatewayEvent? {
@@ -183,6 +262,13 @@ object GatewayPayloads {
 
     private const val COMPONENT_BUTTON = 2
     private const val EPHEMERAL_FLAG = 64
+    private const val CUSTOM_STATUS_TYPE = 4
+
+    /** Discord field limits. Clipping keeps a long pasted string from rejecting the whole frame. */
+    private const val MAX_STATUS_TEXT = 128
+    private const val MAX_ASSET_LENGTH = 256
+    private const val MAX_URL_LENGTH = 256
+    private const val MAX_SNOWFLAKE_LENGTH = 32
 
     /**
      * The same desktop UA the reference sends. Discord's edge is noticeably harder on requests

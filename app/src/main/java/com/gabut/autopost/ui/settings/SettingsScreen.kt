@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -45,12 +46,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import com.gabut.autopost.network.PresenceConfig
+import com.gabut.autopost.network.PresenceStatus
+import com.gabut.autopost.network.RpcActivityType
 import com.gabut.autopost.ui.AutoPostViewModel
 import com.gabut.autopost.ui.components.EmptyState
 import com.gabut.autopost.ui.components.InitialAvatar
@@ -72,7 +77,15 @@ fun SettingsScreen(viewModel: AutoPostViewModel, modifier: Modifier = Modifier) 
     val selected = tokens.firstOrNull { it.id == (activeId ?: tokens.firstOrNull()?.id) }
 
     if (selected == null) {
-        Column(modifier = modifier.padding(16.dp)) {
+        // Same scroll + spacing treatment as the configured view: on short screens the language,
+        // permissions and tutorial cards overflow, and without a scroll they were clipped under
+        // the navigation bar with no gap between them.
+        Column(
+            modifier = modifier
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             EmptyState(
                 title = t("Nothing to configure", "Belum ada yang bisa diatur"),
                 hint = t(
@@ -92,6 +105,21 @@ fun SettingsScreen(viewModel: AutoPostViewModel, modifier: Modifier = Modifier) 
     var name by remember(selected.id) { mutableStateOf(selected.name) }
     var token by remember(selected.id) { mutableStateOf("") }
     var reveal by remember { mutableStateOf(false) }
+    val storedPresence = remember(selected.id) { selected.presence }
+    var statusType by remember(selected.id) { mutableStateOf(storedPresence.status) }
+    var customStatusText by remember(selected.id) { mutableStateOf(storedPresence.customStatusText) }
+    var rpcEnabled by remember(selected.id) { mutableStateOf(storedPresence.rpcEnabled) }
+    var rpcType by remember(selected.id) { mutableStateOf(storedPresence.rpcType) }
+    var rpcName by remember(selected.id) { mutableStateOf(storedPresence.rpcName) }
+    var rpcDetails by remember(selected.id) { mutableStateOf(storedPresence.rpcDetails) }
+    var rpcState by remember(selected.id) { mutableStateOf(storedPresence.rpcState) }
+    var rpcLargeImage by remember(selected.id) { mutableStateOf(storedPresence.rpcLargeImage) }
+    var rpcLargeText by remember(selected.id) { mutableStateOf(storedPresence.rpcLargeText) }
+    var rpcSmallImage by remember(selected.id) { mutableStateOf(storedPresence.rpcSmallImage) }
+    var rpcSmallText by remember(selected.id) { mutableStateOf(storedPresence.rpcSmallText) }
+    var rpcApplicationId by remember(selected.id) { mutableStateOf(storedPresence.rpcApplicationId) }
+    var rpcStreamUrl by remember(selected.id) { mutableStateOf(storedPresence.rpcStreamUrl) }
+    var rpcShowElapsed by remember(selected.id) { mutableStateOf(storedPresence.rpcShowElapsed) }
 
     Column(
         modifier = modifier
@@ -111,7 +139,7 @@ fun SettingsScreen(viewModel: AutoPostViewModel, modifier: Modifier = Modifier) 
                 )
                 Text(
                     text = "${selected.maskedToken}  •  " +
-                        pluralT(selected.channelCount, "channel", "channels"),
+                            pluralT(selected.channelCount, "channel", "channels"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -182,16 +210,349 @@ fun SettingsScreen(viewModel: AutoPostViewModel, modifier: Modifier = Modifier) 
             }
         }
 
-        val dirty = name.trim() != selected.name || token.isNotBlank()
+        // Discord status card: the dot (online/idle/dnd/invisible) and the custom text.
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SectionHeader(
+                    title = t("Discord status", "Status Discord"),
+                    subtitle = if (selected.presenceActive) {
+                        t(
+                            "Presence is active while FunkPost is running",
+                            "Presence aktif selama FunkPost berjalan"
+                        )
+                    } else {
+                        t(
+                            "Applied to the account behind this token",
+                            "Diterapkan ke akun di balik token ini"
+                        )
+                    },
+                    trailing = if (selected.presenceActive) {
+                        {
+                            TextButton(
+                                modifier = Modifier.testTag("settings_stop_presence"),
+                                onClick = { viewModel.stopPresence(selected.id) }
+                            ) {
+                                Text(t("Stop", "Hentikan"))
+                            }
+                        }
+                    } else null
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PresenceStatus.entries.forEach { option ->
+                        val selectedStatus = statusType == option
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable { statusType = option }
+                                .testTag("settings_status_${option.apiValue}"),
+                            shape = MaterialTheme.shapes.medium,
+                            color = if (selectedStatus) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (selectedStatus) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(presenceDotColor(option))
+                                )
+                                Text(
+                                    text = presenceStatusLabel(option),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_custom_status_field"),
+                    value = customStatusText,
+                    onValueChange = { customStatusText = it.take(128) },
+                    label = { Text(t("Custom status text", "Teks status kustom")) },
+                    placeholder = {
+                        Text(
+                            t(
+                                "Leave blank to only set the dot",
+                                "Kosongkan untuk hanya atur titik status"
+                            )
+                        )
+                    },
+                    singleLine = true
+                )
+            }
+        }
+
+        // Rich Presence (RPC) card.
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = t("Rich Presence (RPC)", "Rich Presence (RPC)"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = t(
+                                "Show an activity on this account",
+                                "Tampilkan aktivitas di akun ini"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        modifier = Modifier.testTag("settings_rpc_toggle"),
+                        checked = rpcEnabled,
+                        onCheckedChange = { rpcEnabled = it }
+                    )
+                }
+
+                if (rpcEnabled) {
+                    Text(
+                        text = t("Activity type", "Jenis aktivitas"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        RpcActivityType.entries.forEach { type ->
+                            val chosen = rpcType == type
+                            Surface(
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable { rpcType = type }
+                                    .testTag("settings_rpc_type_${type.apiValue}"),
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (chosen) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (chosen) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    }
+                                )
+                            ) {
+                                Text(
+                                    text = rpcTypeLabel(type),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_rpc_name_field"),
+                        value = rpcName,
+                        onValueChange = { rpcName = it.take(128) },
+                        label = { Text(t("Activity name", "Nama aktivitas")) },
+                        placeholder = { Text(t("Required, e.g. FunkPost", "Wajib, contoh: FunkPost")) },
+                        singleLine = true
+                    )
+
+                    if (rpcType == RpcActivityType.STREAMING) {
+                        OutlinedTextField(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_rpc_stream_url_field"),
+                            value = rpcStreamUrl,
+                            onValueChange = { rpcStreamUrl = it },
+                            label = { Text(t("Stream URL", "URL stream")) },
+                            placeholder = { Text("https://twitch.tv/...") },
+                            singleLine = true
+                        )
+                    }
+
+                    OutlinedTextField(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_rpc_details_field"),
+                        value = rpcDetails,
+                        onValueChange = { rpcDetails = it.take(128) },
+                        label = { Text(t("Details", "Detail")) },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_rpc_state_field"),
+                        value = rpcState,
+                        onValueChange = { rpcState = it.take(128) },
+                        label = { Text(t("State", "Status aktivitas")) },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_rpc_application_id_field"),
+                        value = rpcApplicationId,
+                        onValueChange = { rpcApplicationId = it.filter(Char::isDigit).take(32) },
+                        label = { Text(t("Application ID (optional)", "Application ID (opsional)")) },
+                        supportingText = {
+                            Text(
+                                t(
+                                    "Needed for Rich Presence images/assets",
+                                    "Dibutuhkan untuk gambar/aset Rich Presence"
+                                )
+                            )
+                        },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_rpc_large_image_field"),
+                        value = rpcLargeImage,
+                        onValueChange = { rpcLargeImage = it.take(256) },
+                        label = { Text(t("Large image key / URL", "Key / URL gambar besar")) },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_rpc_large_text_field"),
+                        value = rpcLargeText,
+                        onValueChange = { rpcLargeText = it.take(128) },
+                        label = { Text(t("Large image text", "Teks gambar besar")) },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_rpc_small_image_field"),
+                        value = rpcSmallImage,
+                        onValueChange = { rpcSmallImage = it.take(256) },
+                        label = { Text(t("Small image key / URL", "Key / URL gambar kecil")) },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_rpc_small_text_field"),
+                        value = rpcSmallText,
+                        onValueChange = { rpcSmallText = it.take(128) },
+                        label = { Text(t("Small image text", "Teks gambar kecil")) },
+                        singleLine = true
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = t("Show elapsed time", "Tampilkan waktu berjalan"),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = t(
+                                    "Counts up from when presence starts",
+                                    "Dihitung sejak presence dimulai"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            modifier = Modifier.testTag("settings_rpc_elapsed_toggle"),
+                            checked = rpcShowElapsed,
+                            onCheckedChange = { rpcShowElapsed = it }
+                        )
+                    }
+                }
+            }
+        }
+
+        val presenceConfig = PresenceConfig(
+            status = statusType,
+            customStatusText = customStatusText,
+            rpcEnabled = rpcEnabled,
+            rpcType = rpcType,
+            rpcName = rpcName,
+            rpcDetails = rpcDetails,
+            rpcState = rpcState,
+            rpcLargeImage = rpcLargeImage,
+            rpcLargeText = rpcLargeText,
+            rpcSmallImage = rpcSmallImage,
+            rpcSmallText = rpcSmallText,
+            rpcShowElapsed = rpcShowElapsed,
+            rpcApplicationId = rpcApplicationId,
+            rpcStreamUrl = rpcStreamUrl
+        )
+        val dirty = name.trim() != selected.name || token.isNotBlank() ||
+            presenceConfig != selected.presence
         Button(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("settings_save_button"),
             enabled = dirty,
             onClick = {
-                viewModel.saveTokenSettings(selected.id, name, token.ifBlank { null }) {
-                    // Clearing the field makes the "saved" state visibly clean again.
+                viewModel.saveTokenSettings(
+                    selected.id,
+                    name,
+                    token.ifBlank { null },
+                    presenceConfig
+                ) {
+                    // Normalise the fields so the "saved" state is visibly clean again.
                     token = ""
+                    name = if (name.isBlank()) selected.name else name.trim()
                 }
             }
         ) {
@@ -329,6 +690,28 @@ private fun openUrl(context: android.content.Context, url: String) {
             android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri())
         )
     }
+}
+
+private fun presenceDotColor(status: PresenceStatus): Color = when (status) {
+    PresenceStatus.ONLINE -> Color(0xFF23A55A)
+    PresenceStatus.IDLE -> Color(0xFFF0B232)
+    PresenceStatus.DND -> Color(0xFFF23F43)
+    PresenceStatus.INVISIBLE -> Color(0xFF80848E)
+}
+
+private fun presenceStatusLabel(status: PresenceStatus): String = when (status) {
+    PresenceStatus.ONLINE -> "Online"
+    PresenceStatus.IDLE -> "Idle"
+    PresenceStatus.DND -> "DND"
+    PresenceStatus.INVISIBLE -> "Invisible"
+}
+
+private fun rpcTypeLabel(type: RpcActivityType): String = when (type) {
+    RpcActivityType.PLAYING -> t("Playing", "Main")
+    RpcActivityType.STREAMING -> "Streaming"
+    RpcActivityType.LISTENING -> t("Listening", "Mendengar")
+    RpcActivityType.WATCHING -> t("Watching", "Menonton")
+    RpcActivityType.COMPETING -> t("Competing", "Bersaing")
 }
 
 /**

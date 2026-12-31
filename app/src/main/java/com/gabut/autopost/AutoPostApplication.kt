@@ -17,6 +17,7 @@ import com.gabut.autopost.notify.Notifications
 import com.gabut.autopost.service.ChannelScheduler
 import com.gabut.autopost.service.PostingController
 import com.gabut.autopost.service.PostingStats
+import com.gabut.autopost.service.PresenceController
 import com.gabut.autopost.service.VerifierEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +73,11 @@ class AutoPostApplication : Application() {
         VerifierEngine(gateway, verifierClient, applicationScope)
     }
 
+    /** Keeps per-token Discord presence/RPC sessions alive while the service runs. */
+    val presenceController: PresenceController by lazy {
+        PresenceController(gateway, applicationScope)
+    }
+
     val controller: PostingController by lazy { PostingController(this) }
 
     val logRecorder: PostLogRecorder by lazy {
@@ -95,6 +101,9 @@ class AutoPostApplication : Application() {
     /** Same question for auto-verifiers: the service must outlive whichever work is still live. */
     suspend fun verifierAnyRunning(): Boolean = verifierEngine.runningIds().isNotEmpty()
 
+    /** Same question for presence/RPC sessions so the foreground service stays alive for them. */
+    suspend fun presenceAnyRunning(): Boolean = presenceController.runningIds().isNotEmpty()
+
     /**
      * True when at least one posting loop or verifier is alive in this process.
      *
@@ -102,5 +111,6 @@ class AutoPostApplication : Application() {
      * just to hand it a STOP action misses Android's `startForeground()` deadline and kills the app
      * (the delete-a-bot crash on Android 15).
      */
-    suspend fun hasLiveWork(): Boolean = schedulerAnyRunning() || verifierAnyRunning()
+    suspend fun hasLiveWork(): Boolean =
+        schedulerAnyRunning() || verifierAnyRunning() || presenceAnyRunning()
 }

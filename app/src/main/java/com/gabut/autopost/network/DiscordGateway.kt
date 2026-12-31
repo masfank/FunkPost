@@ -33,7 +33,10 @@ class DiscordGateway(
      * [token] is a **user** token (no `Bot ` prefix) - that is what lets this session press buttons
      * as the human who owns the account.
      */
-    fun connect(token: String): Flow<GatewayEvent> = callbackFlow {
+    fun connect(
+        token: String,
+        presence: JSONObject? = null
+    ): Flow<GatewayEvent> = callbackFlow {
         var identified = false
 
         val listener = object : WebSocketListener() {
@@ -49,7 +52,7 @@ class DiscordGateway(
                         ?: 0L
                     if (!identified) {
                         identified = true
-                        launch { runSession(webSocket, token, intervalMs) }
+                        launch { runSession(webSocket, token, intervalMs, presence) }
                     }
                     return
                 }
@@ -85,11 +88,16 @@ class DiscordGateway(
      *
      * Cancelled automatically when the flow's collector goes away.
      */
-    private suspend fun runSession(socket: WebSocket, token: String, intervalMs: Long) {
+    private suspend fun runSession(
+        socket: WebSocket,
+        token: String,
+        intervalMs: Long,
+        presence: JSONObject?
+    ) {
         // A short jitter before IDENTIFY avoids a thundering herd when several verifiers start
         // at the same moment; Discord expects IDENTIFY promptly, not instantly.
         delay(IDENTIFY_JITTER_MS)
-        socket.send(GatewayPayloads.identify(token, DEFAULT_BUILD_NUMBER))
+        socket.send(GatewayPayloads.identify(token, DEFAULT_BUILD_NUMBER, presence))
 
         if (intervalMs <= 0L) return
         while (true) {

@@ -39,6 +39,9 @@ class PostRepository(
     suspend fun updateRunning(tokenId: Long, running: Boolean) =
         botTokenDao.updateRunning(tokenId, running)
 
+    suspend fun updatePresenceActive(tokenId: Long, active: Boolean) =
+        botTokenDao.updatePresenceActive(tokenId, active)
+
     suspend fun deleteToken(tokenId: Long) = botTokenDao.deleteTokenById(tokenId)
 
     suspend fun findByEncryptedToken(cipher: String): BotTokenEntity? =
@@ -46,6 +49,8 @@ class PostRepository(
 
     /** D17: no token may claim to be running after a cold start. */
     suspend fun resetAllRunning() = botTokenDao.setRunningFalseForAll()
+
+    suspend fun resetAllPresenceActive() = botTokenDao.setPresenceActiveFalseForAll()
 
     // ---- channels ------------------------------------------------------
 

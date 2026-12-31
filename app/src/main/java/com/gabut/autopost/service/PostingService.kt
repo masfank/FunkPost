@@ -40,6 +40,7 @@ class PostingService : Service() {
 
     private var eventJob: Job? = null
     private var verifierEventJob: Job? = null
+    private var presenceEventJob: Job? = null
     private var lastNotificationText: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -52,6 +53,9 @@ class PostingService : Service() {
         }
         verifierEventJob = scope.launch {
             app.verifierEngine.eventFlow.collect { event -> onVerifierEvent(event) }
+        }
+        presenceEventJob = scope.launch {
+            app.presenceController.eventFlow.collect { event -> onPresenceEvent(event) }
         }
     }
 
@@ -79,13 +83,29 @@ class PostingService : Service() {
                 if (verifierId > 0L) stopVerifier(verifierId)
             }
 
+            ACTION_START_PRESENCE -> {
+                val tokenId = intent.getLongExtra(EXTRA_TOKEN_ID, -1L)
+                if (tokenId <= 0L) return START_NOT_STICKY
+                startPresence(tokenId)
+            }
+
+            ACTION_STOP_PRESENCE -> {
+                val tokenId = intent.getLongExtra(EXTRA_TOKEN_ID, -1L)
+                if (tokenId > 0L) stopPresence(tokenId)
+            }
+
             ACTION_STOP_ALL -> stopEverything(pausedByAndroid = false)
 
             else -> {
                 // A null action can happen when the OS re-creates the service; it must never
                 // resume work on its own.
                 scope.launch {
-                    if (!app.schedulerAnyRunning() && !app.verifierAnyRunning()) stopSelf()
+                    if (!app.schedulerAnyRunning() &&
+                        !app.verifierAnyRunning() &&
+                        !app.presenceAnyRunning()
+                    ) {
+                        stopSelf()
+                    }
                 }
             }
         }
@@ -157,13 +177,77 @@ class PostingService : Service() {
         }
     }
 
+    // ---- presence / RPC --------------------------------------------------
+
+    private fun startPresence(tokenId: Long) {
+        ensureForeground()
+
+        scope.launch {
+            val entity = app.repository.getToken(tokenId) ?: run {
+                stopIfIdle()
+                return@launch
+            }
+            val token = app.cipher.decrypt(entity.encryptedToken)
+            if (token == null) {
+                app.repository.updatePresenceActive(tokenId, false)
+                app.notifier.notifyTokenUnreadable(tokenId)
+                stopIfIdle()
+                return@launch
+            }
+            val config = com.gabut.autopost.network.PresenceConfig.decode(entity.presenceJson)
+            if (!config.requiresConnection()) {
+                app.repository.updatePresenceActive(tokenId, false)
+                stopIfIdle()
+                return@launch
+            }
+            app.repository.updatePresenceActive(tokenId, true)
+            app.presenceController.start(
+                PresenceController.Config(tokenId = tokenId, token = token, presence = config)
+            )
+            refreshNotification()
+            stopIfIdle()
+        }
+    }
+
+    private fun stopPresence(tokenId: Long) {
+        scope.launch {
+            app.presenceController.stop(tokenId)
+            app.repository.updatePresenceActive(tokenId, false)
+            stopIfIdle()
+        }
+    }
+
+    private fun onPresenceEvent(event: PresenceEvent) {
+        scope.launch {
+            when (event) {
+                is PresenceEvent.Connected -> {
+                    app.repository.updatePresenceActive(event.tokenId, true)
+                    refreshNotification()
+                }
+
+                is PresenceEvent.AuthFailed -> {
+                    app.presenceController.stop(event.tokenId)
+                    app.repository.updatePresenceActive(event.tokenId, false)
+                    stopIfIdle()
+                }
+
+                // The controller retries with backoff; the persistent flag stays true.
+                is PresenceEvent.Reconnecting -> Unit
+            }
+        }
+    }
+
     // ---- lifecycle -------------------------------------------------------
 
     private fun stopIfIdle() {
         scope.launch {
-            if (!app.schedulerAnyRunning() && !app.verifierAnyRunning()) {
+            if (!app.schedulerAnyRunning() &&
+                !app.verifierAnyRunning() &&
+                !app.presenceAnyRunning()
+            ) {
                 app.repository.resetAllRunning()
                 app.repository.resetAllVerifierRunning()
+                app.repository.resetAllPresenceActive()
                 PostingStats.updateSummary(0, 0)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -177,8 +261,10 @@ class PostingService : Service() {
         scope.launch {
             app.scheduler.stopAll()
             app.verifierEngine.stopAll()
+            app.presenceController.stopAll()
             app.repository.resetAllRunning()
             app.repository.resetAllVerifierRunning()
+            app.repository.resetAllPresenceActive()
             PostingStats.updateSummary(0, 0)
 
             if (pausedByAndroid) {
@@ -226,9 +312,16 @@ class PostingService : Service() {
             channels += app.repository.countForToken(token.id)
         }
         val verifiers = app.repository.getAllVerifiersOnce().count { it.running }
+        val presences = tokens.count { it.presenceActive }
 
         PostingStats.updateSummary(running.size, channels, verifiers)
-        val text = Notifications.postingText(running.size, channels, verifiers, PostingStats.sentCount)
+        val text = Notifications.postingText(
+            runningTokens = running.size,
+            channels = channels,
+            verifiers = verifiers,
+            sent = PostingStats.sentCount,
+            presences = presences
+        )
         if (text == lastNotificationText) return
         lastNotificationText = text
 
@@ -403,10 +496,12 @@ class PostingService : Service() {
     override fun onDestroy() {
         eventJob?.cancel()
         verifierEventJob?.cancel()
+        presenceEventJob?.cancel()
         scope.cancel()
         app.applicationScope.launch {
             app.scheduler.stopAll()
             app.verifierEngine.stopAll()
+            app.presenceController.stopAll()
         }
         super.onDestroy()
     }
@@ -417,6 +512,8 @@ class PostingService : Service() {
         const val ACTION_STOP_ALL = "com.gabut.autopost.action.STOP_ALL"
         const val ACTION_START_VERIFY = "com.gabut.autopost.action.START_VERIFY"
         const val ACTION_STOP_VERIFY = "com.gabut.autopost.action.STOP_VERIFY"
+        const val ACTION_START_PRESENCE = "com.gabut.autopost.action.START_PRESENCE"
+        const val ACTION_STOP_PRESENCE = "com.gabut.autopost.action.STOP_PRESENCE"
         const val EXTRA_TOKEN_ID = "extra_token_id"
 
         fun startIntent(context: Context, tokenId: Long): Intent =
@@ -441,6 +538,16 @@ class PostingService : Service() {
             Intent(context, PostingService::class.java)
                 .setAction(ACTION_STOP_VERIFY)
                 .putExtra(EXTRA_TOKEN_ID, verifierId)
+
+        fun startPresenceIntent(context: Context, tokenId: Long): Intent =
+            Intent(context, PostingService::class.java)
+                .setAction(ACTION_START_PRESENCE)
+                .putExtra(EXTRA_TOKEN_ID, tokenId)
+
+        fun stopPresenceIntent(context: Context, tokenId: Long): Intent =
+            Intent(context, PostingService::class.java)
+                .setAction(ACTION_STOP_PRESENCE)
+                .putExtra(EXTRA_TOKEN_ID, tokenId)
 
         /**
          * Opens the system's battery-optimisation screen for this app. Never called by the app

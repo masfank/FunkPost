@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PostLogEntity::class,
         VerifierEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class AutoPostDatabase : RoomDatabase() {
@@ -83,6 +83,21 @@ abstract class AutoPostDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v3 -> v4 stores Discord presence/RPC settings per token. Additive columns with safe
+         * defaults, so existing bots, channels, logs and verifiers keep every row.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `bot_tokens` ADD COLUMN `presenceJson` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE `bot_tokens` ADD COLUMN `presenceActive` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AutoPostDatabase? = null
 
@@ -93,7 +108,7 @@ abstract class AutoPostDatabase : RoomDatabase() {
                     AutoPostDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

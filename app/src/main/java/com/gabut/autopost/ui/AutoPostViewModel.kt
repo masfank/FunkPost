@@ -10,6 +10,9 @@ import com.gabut.autopost.data.db.BotTokenEntity
 import com.gabut.autopost.data.db.ChannelEntity
 import com.gabut.autopost.data.db.PostLogEntity
 import com.gabut.autopost.data.db.VerifierEntity
+import com.gabut.autopost.network.PresenceConfig
+import com.gabut.autopost.network.RpcActivityType
+import com.gabut.autopost.network.SendResult
 import com.gabut.autopost.ui.i18n.AppLanguage
 import com.gabut.autopost.ui.i18n.LanguageState
 import com.gabut.autopost.ui.i18n.t
@@ -33,7 +36,9 @@ data class TokenRow(
     val channelCount: Int,
     val running: Boolean,
     val selected: Boolean,
-    val needsReentry: Boolean
+    val needsReentry: Boolean,
+    val presence: PresenceConfig,
+    val presenceActive: Boolean
 )
 
 /**
@@ -141,7 +146,9 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
                 channelCount = counts[token.id] ?: 0,
                 running = token.running,
                 selected = token.id == selectedId,
-                needsReentry = plaintext == null
+                needsReentry = plaintext == null,
+                presence = PresenceConfig.decode(token.presenceJson),
+                presenceActive = token.presenceActive
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -458,6 +465,7 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteToken(tokenId: Long) = viewModelScope.launch {
         app.controller.stop(tokenId)
+        app.controller.presenceStop(tokenId)
         app.repository.deleteToken(tokenId)
         if (activeTokenId.value == tokenId) app.settingsStore.setActiveTokenId(null)
     }
@@ -498,43 +506,136 @@ class AutoPostViewModel(application: Application) : AndroidViewModel(application
         app.repository.deleteChannel(tokenId, channelId)
     }
 
-    fun saveTokenSettings(tokenId: Long, name: String, token: String?, onDone: () -> Unit = {}) =
-        viewModelScope.launch {
-            val current = app.repository.getToken(tokenId) ?: return@launch
-            val existing = app.repository.getAllTokensOnce().filter { it.id != tokenId }
+    fun saveTokenSettings(
+        tokenId: Long,
+        name: String,
+        token: String?,
+        presence: PresenceConfig? = null,
+        onDone: () -> Unit = {}
+    ) = viewModelScope.launch {
+        val current = app.repository.getToken(tokenId) ?: return@launch
+        val existing = app.repository.getAllTokensOnce().filter { it.id != tokenId }
+        val config = presence ?: PresenceConfig.decode(current.presenceJson)
 
-            if (name.isNotBlank() && name.trim() != current.name) {
-                if (existing.any { it.name == name.trim() }) {
-                    _error.value = t(
-                        "Another bot already uses that name",
-                        "Nama itu sudah dipakai bot lain"
-                    )
-                    return@launch
-                }
+        if (config.rpcEnabled) {
+            if (config.rpcName.isBlank()) {
+                _error.value = t("RPC name is required", "Nama RPC wajib diisi")
+                return@launch
             }
-            if (token != null && token.isNotBlank()) {
-                if (existing.any { app.cipher.decrypt(it.encryptedToken) == token.trim() }) {
-                    _error.value = t(
-                        "This token is already used by another bot",
-                        "Token ini sudah dipakai bot lain"
-                    )
-                    return@launch
-                }
+            if (config.rpcType == RpcActivityType.STREAMING && config.rpcStreamUrl.isBlank()) {
+                _error.value = t(
+                    "Stream URL is required for Streaming RPC",
+                    "URL stream wajib diisi untuk RPC Streaming"
+                )
+                return@launch
             }
-
-            val updated = current.copy(
-                name = name.ifBlank { current.name }.trim(),
-                encryptedToken = if (token.isNullOrBlank()) {
-                    current.encryptedToken
-                } else {
-                    app.cipher.encrypt(token.trim())
-                }
-            )
-            app.repository.updateToken(updated)
-            _error.value = null
-            _info.value = t("Bot settings saved", "Setelan bot disimpan")
-            onDone()
         }
+
+        if (name.isNotBlank() && name.trim() != current.name) {
+            if (existing.any { it.name == name.trim() }) {
+                _error.value = t(
+                    "Another bot already uses that name",
+                    "Nama itu sudah dipakai bot lain"
+                )
+                return@launch
+            }
+        }
+        if (token != null && token.isNotBlank()) {
+            if (existing.any { app.cipher.decrypt(it.encryptedToken) == token.trim() }) {
+                _error.value = t(
+                    "This token is already used by another bot",
+                    "Token ini sudah dipakai bot lain"
+                )
+                return@launch
+            }
+        }
+
+        val updated = current.copy(
+            name = name.ifBlank { current.name }.trim(),
+            encryptedToken = if (token.isNullOrBlank()) {
+                current.encryptedToken
+            } else {
+                app.cipher.encrypt(token.trim())
+            },
+            presenceJson = config.encode()
+        )
+        app.repository.updateToken(updated)
+        _error.value = null
+
+        val plaintext = app.cipher.decrypt(updated.encryptedToken)
+        if (config.requiresConnection()) {
+            if (plaintext == null) {
+                _info.value = null
+                _error.value = t("Bot token cannot be read", "Token bot tidak bisa dibaca")
+                app.controller.presenceStop(tokenId)
+                onDone()
+                return@launch
+            }
+            // Persist custom status/account settings first; the gateway session then holds the
+            // live presence dot and Rich Presence activity.
+            val result = app.client.updateUserStatus(
+                plaintext,
+                config.status.apiValue,
+                config.customStatusText.ifBlank { null }
+            )
+            when (result) {
+                is SendResult.Success -> {
+                    _info.value = t("Discord presence applied", "Presence Discord diterapkan")
+                    app.controller.presenceStart(tokenId)
+                }
+
+                is SendResult.AuthFailed -> {
+                    _info.value = null
+                    _error.value = t(
+                        "Token cannot carry a status (${result.code}): ${result.detail ?: "unknown"}",
+                        "Token ini nggak bisa bawa status (${result.code}): ${result.detail ?: "tidak diketahui"}"
+                    )
+                    app.controller.presenceStop(tokenId)
+                }
+
+                is SendResult.NetworkError -> {
+                    _error.value = t(
+                        "No connection when setting status; presence will retry",
+                        "Tidak ada koneksi saat atur status; presence akan mencoba lagi"
+                    )
+                    app.controller.presenceStart(tokenId)
+                }
+
+                is SendResult.RateLimited -> {
+                    _error.value = t(
+                        "Rate limited when setting status, try again later",
+                        "Ke-rate-limit saat atur status, coba lagi nanti"
+                    )
+                }
+
+                is SendResult.Other -> {
+                    _error.value = t(
+                        "Failed to set status (${result.code}): ${result.detail ?: "unknown"}",
+                        "Gagal atur status (${result.code}): ${result.detail ?: "tidak diketahui"}"
+                    )
+                    app.controller.presenceStart(tokenId)
+                }
+            }
+        } else {
+            if (plaintext != null) {
+                app.client.updateUserStatus(plaintext, "online", null)
+            }
+            app.controller.presenceStop(tokenId)
+            _info.value = t("Bot settings saved", "Setelan bot disimpan")
+        }
+        onDone()
+    }
+
+    fun stopPresence(tokenId: Long) = viewModelScope.launch {
+        app.controller.presenceStop(tokenId)
+        val entity = app.repository.getToken(tokenId)
+        val plaintext = entity?.let { app.cipher.decrypt(it.encryptedToken) }
+        if (plaintext != null) {
+            app.client.updateUserStatus(plaintext, "online", null)
+        }
+        _error.value = null
+        _info.value = t("Presence stopped", "Presence dihentikan")
+    }
 
     fun saveWebhook(tokenId: Long, enabled: Boolean, url: String, onDone: () -> Unit = {}) =
         viewModelScope.launch {

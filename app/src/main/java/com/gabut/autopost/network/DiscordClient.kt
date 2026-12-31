@@ -105,6 +105,33 @@ class DiscordClient(
         return execute(request)
     }
 
+    /**
+     * Sets the account's presence dot (online/idle/dnd/invisible) and optional custom status
+     * text via `PATCH /users/@me/settings`.
+     *
+     * This is a user-account endpoint: a bot token has no /settings and answers 403, which the
+     * caller can show as "this token cannot carry a status" rather than a hard failure. A blank
+     * [customText] clears any custom status already on the account (Discord expects `null`).
+     */
+    suspend fun updateUserStatus(token: String, status: String, customText: String?): SendResult {
+        val authorization = rawAuthorization(token)
+        val body = JSONObject().apply {
+            put("status", status)
+            if (customText.isNullOrBlank()) {
+                put("custom_status", JSONObject.NULL)
+            } else {
+                put("custom_status", JSONObject().put("text", customText.take(MAX_CUSTOM_STATUS_LENGTH)))
+            }
+        }
+        val request = Request.Builder()
+            .url("$baseUrl/users/@me/settings")
+            .header("Authorization", authorization)
+            .headersFor(AuthShape.USER)
+            .patch(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        return execute(request)
+    }
+
     internal fun buildEmbed(channelId: String?, message: String, success: Boolean): JSONObject {
         val statusText = if (success) "> Success" else "> Failed"
         val timestamp = SimpleDateFormat("dd MMMM yyyy  hh:mm:ss a", Locale.ENGLISH)
@@ -263,6 +290,9 @@ class DiscordClient(
         /** Discord error codes meaning "this bot may not post in this channel", not "token dead". */
         private val PERMISSION_ERROR_CODES = setOf(50001, 50013)
         private const val MAX_DETAIL_LENGTH = 120
+
+        /** Discord rejects a custom status longer than 128 characters, so clip before sending. */
+        private const val MAX_CUSTOM_STATUS_LENGTH = 128
         private const val BOT_USER_AGENT =
             "DiscordBot (https://tako.id/anrizz, ${com.gabut.autopost.BuildConfig.VERSION_NAME})"
         private const val COLOUR_SUCCESS = 65280

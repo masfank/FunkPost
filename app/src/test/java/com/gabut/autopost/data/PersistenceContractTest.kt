@@ -58,7 +58,11 @@ class PersistenceContractTest {
         AutoPostDatabase::class.java,
         name
     )
-        .addMigrations(AutoPostDatabase.MIGRATION_1_2, AutoPostDatabase.MIGRATION_2_3)
+        .addMigrations(
+            AutoPostDatabase.MIGRATION_1_2,
+            AutoPostDatabase.MIGRATION_2_3,
+            AutoPostDatabase.MIGRATION_3_4
+        )
         .allowMainThreadQueries()
         .setQueryExecutor(executor!!)
         .setTransactionExecutor(executor!!)
@@ -86,7 +90,10 @@ class PersistenceContractTest {
         // The tables added by v2/v3 must exist and be usable after the migration.
         assertEquals(0, repo.logCount())
         assertEquals(0, repo.getAllVerifiersOnce().size)
-        println("MIGRATION_RESULT: v1 bot + channel survived into v3")
+        // The presence columns added by v4 default safely for upgraded rows.
+        assertEquals("", token.presenceJson)
+        assertEquals(false, token.presenceActive)
+        println("MIGRATION_RESULT: v1 bot + channel survived into v4")
     }
 
     @Test
@@ -128,6 +135,40 @@ class PersistenceContractTest {
         assertEquals(42L, after.lastPostedAt)
         assertEquals(99L, after.nextTickAt)
         println("EDIT_RESULT: message/interval changed, status kept, id stable")
+    }
+
+    @Test
+    fun presenceSettingsSurviveCloseReopenAndColdStartClearsActiveFlag() = runTest {
+        var opened = openRoom(REOPEN_DB)
+        var repo = repository(opened)
+        val tokenId = repo.addToken(BotTokenEntity(name = "bot", encryptedToken = "cipher"))
+        val config = com.gabut.autopost.network.PresenceConfig(
+            status = com.gabut.autopost.network.PresenceStatus.DND,
+            customStatusText = "Busy",
+            rpcEnabled = true,
+            rpcName = "FunkPost"
+        )
+        val before = repo.getToken(tokenId)!!
+        repo.updateToken(
+            before.copy(presenceJson = config.encode(), presenceActive = true)
+        )
+        opened.close()
+        db = null
+
+        opened = openRoom(REOPEN_DB)
+        repo = repository(opened)
+        val reopened = repo.getToken(tokenId)!!
+        assertEquals(config, com.gabut.autopost.network.PresenceConfig.decode(reopened.presenceJson))
+        assertTrue(reopened.presenceActive)
+
+        ColdStartReset.resetAll(repo)
+        val afterReset = repo.getToken(tokenId)!!
+        assertTrue("cold start must clear the live-session flag", !afterReset.presenceActive)
+        assertEquals(
+            "cold start must keep the saved presence config",
+            config,
+            com.gabut.autopost.network.PresenceConfig.decode(afterReset.presenceJson)
+        )
     }
 
     @Test

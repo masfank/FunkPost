@@ -16,6 +16,7 @@ from one phone. Tokens are encrypted on the device, nothing is uploaded anywhere
 | **Scheduled posting** | Each channel repeats on its own interval, per bot, until you stop it. |
 | **Multiple bots** | Several bot tokens side by side, each with its own channel list. Switch the active one with a tap. |
 | **Auto-verify** | Watches a channel with a user token and presses *Authenticate* / *Yes, Log Me In* only on panels that belong to that account. |
+| **Discord presence & RPC** | Set the account status (*Online*, *Idle*, *DND*, *Invisible*), custom status text, and a Rich Presence activity (Playing / Streaming / Listening / Watching / Competing). |
 | **Message composer** | Discord markdown toolbar (bold, italic, underline, strike, spoiler, code, quote, list, link) with a live preview. |
 | **Activity log** | Every send, rate limit and failure recorded newest-first, capped so it never grows without bound. |
 | **Notifications** | A low-importance status notification plus high-importance alerts when a token is rejected or a channel keeps failing. |
@@ -30,8 +31,8 @@ The app has five tabs:
 - **Bots** — add a bot, expand it to manage its channels, start/stop posting.
 - **Verify** — accounts that watch a channel and press verify buttons.
 - **Activity** — the chronological log, filterable by posted / issues.
-- **Settings** — rename the active bot, rotate its token, pick the language, dismiss the
-  battery-optimisation hint, watch the token tutorials.
+- **Settings** — rename the active bot, rotate its token, set Discord status + RPC presence, pick
+  the language, dismiss the battery-optimisation hint, watch the token tutorials.
 - **About** — what the app does, the privacy promise, credits and links.
 
 ## Security

@@ -17,6 +17,7 @@ ke Discord.
 | **Posting terjadwal** | Setiap channel berulang sesuai intervalnya sendiri, per bot, sampai kamu hentikan. |
 | **Banyak bot** | Beberapa token bot berdampingan, masing-masing dengan daftar channel sendiri. Ganti bot aktif dengan satu ketukan. |
 | **Verifikasi otomatis** | Memantau channel dengan token user dan menekan *Authenticate* / *Yes, Log Me In* hanya pada panel milik akun itu. |
+| **Discord presence & RPC** | Atur status akun (*Online*, *Idle*, *DND*, *Invisible*), teks status kustom, dan aktivitas Rich Presence (Playing / Streaming / Listening / Watching / Competing). |
 | **Editor pesan** | Toolbar markdown Discord (tebal, miring, garis bawah, coret, spoiler, kode, kutipan, daftar, tautan) dengan pratinjau langsung. |
 | **Riwayat aktivitas** | Setiap pengiriman, rate limit dan kegagalan dicatat dari yang terbaru, dibatasi agar tidak membengkak. |
 | **Notifikasi** | Notifikasi status prioritas rendah plus peringatan prioritas tinggi saat token ditolak atau channel terus gagal. |
@@ -31,8 +32,8 @@ Aplikasi punya lima tab:
 - **Bot** — tambah bot, buka untuk mengelola channel-nya, mulai/hentikan posting.
 - **Verifikasi** — akun yang memantau channel dan menekan tombol verifikasi.
 - **Riwayat** — log kronologis, bisa difilter terkirim / masalah.
-- **Setelan** — ganti nama bot aktif, ganti token, pilih bahasa, tutup pengingat optimasi baterai,
-  tonton tutorial token.
+- **Setelan** — ganti nama bot aktif, ganti token, atur status + RPC presence Discord, pilih
+  bahasa, tutup pengingat optimasi baterai, tonton tutorial token.
 - **Tentang** — fungsi aplikasi, janji privasi, kredit dan tautan.
 
 ## Keamanan
